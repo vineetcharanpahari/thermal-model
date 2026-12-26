@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hypothermia Thermal Model</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#070b14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Thermal">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #070b14; --panel: rgba(255,255,255,.055); --panel-b: rgba(255,255,255,.11);
+    --text: #eef3ff; --muted: #8d9ab3; --dim: #2a3550;
+    --core: #4fc3ff; --skin: #ffb057; --env: #a78bfa;
+    --ok: #34e89e; --warn: #ffc53d; --alarm: #ff4d5e; --ack: #5b8cff;
+    --state: var(--ok);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+         color: var(--text); background: var(--bg); overflow-x: hidden; }
+
+  /* animated aurora background */
+  .aurora { position: fixed; inset: -20%; z-index: -2; filter: blur(80px); opacity: .55; }
+  .aurora i { position: absolute; width: 45vw; height: 45vw; border-radius: 50%; mix-blend-mode: screen; }
+  .aurora i:nth-child(1) { background: #1e5bff; left: 5%; top: 5%; animation: drift1 22s ease-in-out infinite; }
+  .aurora i:nth-child(2) { background: #00c2d1; right: 0; top: 25%; animation: drift2 26s ease-in-out infinite; }
+  .aurora i:nth-child(3) { background: #7c3aed; left: 30%; bottom: 0; animation: drift3 30s ease-in-out infinite; }
+  @keyframes drift1 { 50% { transform: translate(18vw, 12vh) scale(1.15); } }
+  @keyframes drift2 { 50% { transform: translate(-20vw, -8vh) scale(.9); } }
+  @keyframes drift3 { 50% { transform: translate(-10vw, -18vh) scale(1.2); } }
+  .grain { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .06;
+           background-image: radial-gradient(#fff 1px, transparent 1px); background-size: 3px 3px; }
+
+  /* state tints: alarm floods the edges red */
+  body.st-alarm { --state: var(--alarm); }
+  body.st-warn  { --state: var(--warn); }
+  body.st-ack   { --state: var(--ack); }
+  body.st-off   { --state: var(--muted); }
+  .flood { position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: 0;
+           box-shadow: inset 0 0 160px 40px var(--alarm); transition: opacity .3s; }
+  body.st-alarm .flood { animation: flood .6s ease-in-out infinite alternate; }
+  @keyframes flood { from { opacity: .15; } to { opacity: .75; } }
+  body.st-warn .flood { box-shadow: inset 0 0 140px 20px var(--warn); animation: flood 1.4s ease-in-out infinite alternate; }
+
+  main { max-width: 1120px; margin: 0 auto; padding: 22px 18px 48px; position: relative; z-index: 1; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; font-weight: 750;
+       background: linear-gradient(90deg, #fff, #9fd8ff 45%, #c4b5fd); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .tag { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px;
+          background: var(--panel); border: 1px solid var(--panel-b); font-size: 13px; color: var(--muted); backdrop-filter: blur(12px); }
+  .pill .led { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .pill.on .led { background: var(--ok); box-shadow: 0 0 0 0 var(--ok); animation: ping 1.8s infinite; }
+  .pill.bad .led { background: var(--alarm); }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(52,232,158,.7); } 100% { box-shadow: 0 0 0 10px rgba(52,232,158,0); } }
+
+  .card { background: var(--panel); border: 1px solid var(--panel-b); border-radius: 20px; padding: 18px;
+          backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
+
+  .hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
+
+  /* gauge */
+  .gaugecard { display: flex; flex-direction: column; align-items: center; position: relative; overflow: hidden; }
+  .gaugecard::before { content: ""; position: absolute; width: 70%; aspect-ratio: 1; border-radius: 50%; top: 8%;
+                       background: radial-gradient(circle, color-mix(in srgb, var(--state) 35%, transparent), transparent 65%);
+                       transition: background .6s; }
+  .gauge { width: min(100%, 420px); position: relative; }
+  .gauge svg { width: 100%; display: block; overflow: visible; }
+  .readout { position: absolute; left: 0; right: 0; top: 34%; text-align: center; }
+  .temp { font-size: 84px; font-weight: 800; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums;
+          text-shadow: 0 0 30px color-mix(in srgb, var(--state) 60%, transparent); transition: text-shadow .6s; }
+  .temp sup { font-size: 30px; font-weight: 600; color: var(--muted); vertical-align: 38px; margin-left: 2px; }
+  .trend { margin-top: 6px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .trend b { color: var(--text); }
+  .badge { margin-top: -6px; display: inline-flex; align-items: center; gap: 10px; padding: 10px 22px; border-radius: 999px;
+           font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 15px;
+           color: var(--state); background: color-mix(in srgb, var(--state) 14%, transparent);
+           border: 1px solid color-mix(in srgb, var(--state) 45%, transparent);
+           box-shadow: 0 0 24px color-mix(in srgb, var(--state) 35%, transparent); transition: all .4s; }
+  .badge .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
+  body.st-alarm .badge { animation: shake .5s ease-in-out infinite; }
+  body.st-alarm .badge .dot { animation: blink .3s steps(2) infinite; }
+  body.st-warn .badge .dot { animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .1; } }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+  .limits { margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .limits b.w { color: var(--warn); } .limits b.a { color: var(--alarm); }
+
+  /* right column */
+  .side { display: grid; grid-template-rows: auto 1fr; gap: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .tile { padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.04); border: 1px solid var(--panel-b);
+          position: relative; overflow: hidden; }
+  .tile::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c, var(--muted)); box-shadow: 0 0 12px var(--c); }
+  .tile .v { font-size: 28px; font-weight: 750; font-variant-numeric: tabular-nums; margin-top: 2px; letter-spacing: -.02em; }
+  .tile .s { color: var(--muted); font-size: 12px; }
+
+  .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .btn { font: inherit; font-weight: 700; font-size: 14px; color: var(--text); cursor: pointer; padding: 14px 8px 12px;
+         border-radius: 14px; border: 1px solid var(--panel-b); background: rgba(255,255,255,.05);
+         display: flex; flex-direction: column; align-items: center; gap: 6px; transition: transform .12s, box-shadow .2s, background .2s; }
+  .btn svg { width: 22px; height: 22px; }
+  .btn:hover { transform: translateY(-2px); background: rgba(255,255,255,.09); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  .btn:active { transform: translateY(0) scale(.97); }
+  .btn:disabled { opacity: .4; transform: none; cursor: default; }
+  .btn.test { background: linear-gradient(135deg, #ff4d5e, #ff8a3d); border-color: transparent; box-shadow: 0 6px 24px rgba(255,77,94,.45); }
+  .btn.ack  { background: linear-gradient(135deg, #3b6cff, #22d3ee); border-color: transparent; box-shadow: 0 6px 24px rgba(59,108,255,.45); }
+  .btn.ack.pulse { animation: glow 1s ease-in-out infinite alternate; }
+  @keyframes glow { to { box-shadow: 0 0 36px 6px rgba(34,211,238,.75); transform: scale(1.04); } }
+  .csv { margin-top: 12px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .csv a { color: var(--core); text-decoration: none; font-weight: 600; }
+  .csv a:hover { text-decoration: underline; }
+
+  /* chart */
+  .chartcard { margin-bottom: 16px; }
+  .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 16px; height: 4px; border-radius: 2px; margin-right: 7px;
+                         vertical-align: middle; background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .seg { display: inline-flex; background: rgba(255,255,255,.05); border: 1px solid var(--panel-b); border-radius: 10px; padding: 3px; }
+  .seg button { font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+  .seg button.on { background: rgba(255,255,255,.12); color: var(--text); }
+  #chart { width: 100%; height: 300px; display: block; margin-top: 10px; }
+  #chart text { fill: var(--muted); font-size: 11px; }
+  .tip { position: fixed; pointer-events: none; z-index: 20; display: none; padding: 8px 10px; border-radius: 10px; font-size: 12px;
+         background: rgba(10,16,30,.92); border: 1px solid var(--panel-b); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .tip b { display: block; margin-bottom: 2px; }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+
+  .log { font: 12px/1.7 ui-monospace, "SF Mono", Menlo, monospace; max-height: 230px; overflow: auto; margin: 10px 0 0; padding: 0; list-style: none; }
+  .log li { padding: 1px 0; color: #c9d4ea; animation: slidein .35s ease-out; }
+  .log time { color: var(--muted); margin-right: 10px; }
+  .log li.hot { color: var(--warn); }
+  @keyframes slidein { from { opacity: 0; transform: translateX(-8px); } }
+
+  .mutebar { position: sticky; top: 0; z-index: 40; display: none; align-items: center; justify-content: center; gap: 14px;
+             flex-wrap: wrap; padding: 12px 16px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #fff;
+             background: repeating-linear-gradient(-45deg, #d92d3f 0 18px, #b4192b 18px 36px); background-size: 51px 51px;
+             box-shadow: 0 6px 30px rgba(255,77,94,.55); animation: stripes 1.2s linear infinite; }
+  .mutebar.show { display: flex; }
+  .mutebar small { font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .9; }
+  .mutebar button { font: inherit; font-size: 13px; font-weight: 800; letter-spacing: .04em; cursor: pointer; color: #b4192b;
+                    background: #fff; border: 0; border-radius: 999px; padding: 7px 16px; }
+  .blebar { position: relative; z-index: 39; display: none; align-items: center; justify-content: center; gap: 14px;
+            flex-wrap: wrap; padding: 12px 16px; font-weight: 700; color: #fff;
+            background: linear-gradient(90deg, #2b59ff, #7a3cff); box-shadow: 0 6px 30px rgba(80,90,255,.45); }
+  .blebar.show { display: flex; }
+  .blebar button { font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; color: #3a3fd6; background: #fff;
+                   border: 0; border-radius: 999px; padding: 8px 18px; }
+  .blebar button:disabled { opacity: .5; cursor: default; }
+  @keyframes stripes { to { background-position: 51px 0; } }
+  .btn.muted { border-color: var(--alarm); color: var(--alarm); background: color-mix(in srgb, var(--alarm) 14%, transparent);
+               box-shadow: 0 0 18px color-mix(in srgb, var(--alarm) 45%, transparent); }
+  .btn.armed { border-color: var(--ok); color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent);
+               box-shadow: 0 0 18px color-mix(in srgb, var(--ok) 45%, transparent); }
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 40px); opacity: 0; z-index: 30;
+           padding: 12px 20px; border-radius: 14px; background: rgba(15,22,40,.95); border: 1px solid var(--panel-b);
+           box-shadow: 0 12px 40px rgba(0,0,0,.5); font-weight: 600; transition: all .3s cubic-bezier(.2,.9,.3,1.3); }
+  .toast.show { transform: translate(-50%, 0); opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body class="st-off">
+<div class="aurora"><i></i><i></i><i></i></div>
+<div class="grain"></div>
+<div class="flood"></div>
+<div class="mutebar" id="mutebar">
+  <span>🔇 Sound muted</span><small>the alarm will only flash the LED: no buzzer, no vibration, no phone beeps</small>
+  <button id="unmuteBtn">Unmute</button>
+</div>
+
+<div class="blebar" id="blebar">
+  <span id="bleMsg">Bluetooth: not connected</span>
+  <button id="bleBtn">Connect</button>
+</div>
+
+<main>
+  <header>
+    <div>
+      <h1>Hypothermia Thermal Model</h1>
+      <div class="tag">Live core temperature from the XIAO ESP32C3 · DS18B20 probe</div>
+    </div>
+    <div class="pill" id="pill"><span class="led"></span><span id="conn">Connecting…</span></div>
+  </header>
+
+  <section class="hero">
+    <div class="card gaugecard">
+      <div class="label" style="align-self:flex-start">Core temperature</div>
+      <div class="gauge">
+        <svg viewBox="0 0 400 300" id="gauge" aria-hidden="true"></svg>
+        <div class="readout">
+          <div class="temp" id="temp">--.-<sup>°F</sup></div>
+          <div class="trend" id="trend">&nbsp;</div>
+        </div>
+      </div>
+      <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">No reading</span></div>
+      <div class="limits">Warning below <b class="w" id="warnTxt">--</b> · Alarm below <b class="a" id="alarmTxt">--</b></div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <div class="tiles">
+          <div class="tile" style="--c: var(--skin)"><div class="label">Skin</div><div class="v" id="skin">—</div><div class="s">surface probe</div></div>
+          <div class="tile" style="--c: var(--env)"><div class="label">Air</div><div class="v" id="env">—</div><div class="s">inside the cooler</div></div>
+          <div class="tile" style="--c: var(--core)"><div class="label">Trial time</div><div class="v" id="ttime">—</div><div class="s" id="probes">—</div></div>
+          <div class="tile" style="--c: var(--ok)"><div class="label">Cooling rate</div><div class="v" id="rate">—</div><div class="s">°F per minute, last 60 s</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="label">Controls</div>
+        <div class="controls">
+          <button class="btn test" data-c="t" title="LED, buzzer and vibration for 3 seconds">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Test alarm</button>
+          <button class="btn ack" data-c="k" id="ackBtn" title="Same as the B button on the board">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Acknowledge</button>
+          <button class="btn" data-c="m" id="muteBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6"/><path d="m17 9 6 6"/></svg><span>Mute</span></button>
+          <button class="btn" data-c="s" title="Clock back to 0, new CSV">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>New trial</button>
+          <button class="btn" data-c="r" title="Restarts the XIAO">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Reset board</button>
+          <button class="btn" data-c="a" title="Look for probes again">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>Rescan probes</button>
+          <button class="btn" id="phoneBtn" title="Beep and vibrate this phone when the alarm goes off (keep this page open, screen on)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/><path d="M2 8v8"/><path d="M22 8v8"/></svg><span>Phone alarm: off</span></button>
+        </div>
+        <div class="csv"><a href="api/trial.csv">⬇ Download this trial (CSV)</a><span id="csvRows"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card chartcard">
+    <div class="chart-head">
+      <div class="legend">
+        <span style="--c: var(--core)">Core</span><span style="--c: var(--skin)">Skin</span><span style="--c: var(--env)">Air</span>
+      </div>
+      <div class="seg" id="range"><button data-min="5">5 min</button><button data-min="15" class="on">15 min</button><button data-min="60">1 hour</button></div>
+    </div>
+    <svg id="chart" role="img" aria-label="Temperature over time"></svg>
+  </section>
+
+  <section class="card">
+    <div class="label">Board messages</div>
+    <ul class="log" id="log"></ul>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+// The board measures in °C (the CSV stays in °C); this page shows °F.
+const toF = c => c == null ? null : c * 9 / 5 + 32;
+const fmt = v => v == null ? "—" : v.toFixed(1) + "°";   // v already in °F
+const G_MIN = 30, G_MAX = 110;                       // gauge scale, °F
+let history = [], lastTs = 0, lastRaw = 0, rangeMin = 15, WARN = 59, ALARM = 50, shown = null, lastEventCount = 0;
+
+/* ---------- controls ---------- */
+const NAMES = { t: "Testing alarm for 3 s", k: "Alert acknowledged", m: "Sound toggled", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
+document.querySelectorAll(".btn[data-c]").forEach(b => b.addEventListener("click", async () => {
+  const c = b.dataset.c;
+  if (c === "r" && !confirm("Restart the board? It takes about 10 seconds to come back.")) return;
+  if (c === "t") phoneTestUntil = Date.now() + 3000;    // phone joins the test
+  b.disabled = true;
+  try {
+    const r = await sendCmd(c);
+    toast(r.ok ? NAMES[c] : "Board not connected");
+  } catch (e) { toast(BLE_MODE ? "Bluetooth error: " + e.message : "Web server not running"); }
+  setTimeout(() => b.disabled = false, 700);
+  BLE_MODE ? bleTick() : poll();
+}));
+$("unmuteBtn").addEventListener("click", async () => {
+  try { const r = await sendCmd("m"); toast(r.ok ? "Sound on" : "Board not connected"); }
+  catch (e) { toast(BLE_MODE ? "Bluetooth error: " + e.message : "Web server not running"); }
+  BLE_MODE ? bleTick() : poll();
+});
+document.querySelectorAll("#range button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#range button").forEach(x => x.classList.toggle("on", x === b));
+  rangeMin = +b.dataset.min; drawChart();
+}));
+
+/* ---------- gauge ---------- */
+const CX = 200, CY = 200, RAD = 160, A0 = 210, A1 = -30;   // degrees, sweep 240° clockwise
+const ang = v => A0 - (Math.min(Math.max(v, G_MIN), G_MAX) - G_MIN) / (G_MAX - G_MIN) * (A0 - A1);
+const pt = (a, r) => [CX + r * Math.cos(a * Math.PI / 180), CY - r * Math.sin(a * Math.PI / 180)];
+function arc(v0, v1, r) {
+  const a0 = ang(v0), a1 = ang(v1), [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r);
+  return `M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${a0 - a1 > 180 ? 1 : 0} 1 ${x1.toFixed(1)},${y1.toFixed(1)}`;
+}
+function drawGauge(v) {
+  let ticks = "";
+  for (let t = G_MIN; t <= G_MAX; t += 10) {
+    const [x0, y0] = pt(ang(t), RAD + 14), [x1, y1] = pt(ang(t), RAD + 22), [tx, ty] = pt(ang(t), RAD + 36);
+    ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#5b6a8a" stroke-width="2" stroke-linecap="round"/>
+              <text x="${tx}" y="${ty + 4}" text-anchor="middle" fill="#8d9ab3" font-size="12">${t}°</text>`;
+  }
+  const val = v == null ? null : v;
+  const color = val == null ? "#3a4663" : val < ALARM ? "var(--alarm)" : val < WARN ? "var(--warn)" : "url(#gGood)";
+  const [nx, ny] = val == null ? [0, 0] : pt(ang(val), RAD);
+  $("gauge").innerHTML = `
+    <defs>
+      <linearGradient id="gGood" x1="0" x2="1"><stop offset="0" stop-color="#34e89e"/><stop offset="1" stop-color="#4fc3ff"/></linearGradient>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <path d="${arc(G_MIN, G_MAX, RAD)}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="22" stroke-linecap="round"/>
+    <path d="${arc(G_MIN, ALARM, RAD + 16)}" fill="none" stroke="var(--alarm)" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>
+    <path d="${arc(ALARM, WARN, RAD + 16)}" fill="none" stroke="var(--warn)" stroke-opacity=".55" stroke-width="4"/>
+    <path d="${arc(WARN, G_MAX, RAD + 16)}" fill="none" stroke="var(--ok)" stroke-opacity=".4" stroke-width="4" stroke-linecap="round"/>
+    ${ticks}
+    ${val == null ? "" : `<path d="${arc(G_MIN, val, RAD)}" fill="none" stroke="${color}" stroke-width="22" stroke-linecap="round" filter="url(#glow)"/>
+      <circle cx="${nx}" cy="${ny}" r="13" fill="#fff" filter="url(#glow)"/><circle cx="${nx}" cy="${ny}" r="6" fill="${color}"/>`}`;
+}
+
+/* smooth number animation */
+function animateTemp(target) {
+  if (target == null) { $("temp").innerHTML = "--.-<sup>°F</sup>"; shown = null; drawGauge(null); return; }
+  const from = shown == null ? target : shown, t0 = performance.now(), dur = 700;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3), v = from + (target - from) * e;
+    $("temp").innerHTML = v.toFixed(1) + "<sup>°F</sup>"; drawGauge(v);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  shown = target; requestAnimationFrame(step);
+}
+
+/* ---------- state ---------- */
+function coolingRate() {
+  const now = Date.now() / 1000, recent = history.filter(h => h[1] != null && h[0] >= now - 60);
+  if (recent.length < 5) return null;
+  const n = recent.length, mx = recent.reduce((s, h) => s + h[0], 0) / n, my = recent.reduce((s, h) => s + h[1], 0) / n;
+  let num = 0, den = 0; for (const h of recent) { num += (h[0] - mx) * (h[1] - my); den += (h[0] - mx) ** 2; }
+  return den ? num / den * 60 : null;
+}
+
+function render(s) {
+  const live = s.live;
+  if (live && live.alarm != null) { WARN = +toF(live.warn).toFixed(1); ALARM = +toF(live.alarm).toFixed(1); }
+  $("warnTxt").textContent = WARN + " °F"; $("alarmTxt").textContent = ALARM + " °F";
+
+  const pill = $("pill");
+  pill.className = "pill " + (s.connected && live ? "on" : s.connected ? "" : "bad");
+  const via = s.port === "wifi" ? "Wi-Fi" + (s.ip ? " · " + s.ip : "") : (s.port || "").replace("/dev/", "");
+  $("conn").textContent = !s.connected ? "Board not connected" : live ? "Live · " + via : "Waiting for readings…";
+
+  let st = "off", text = s.connected ? "No core probe" : "Plug in the board";
+  if (live && live.core != null) {
+    if (live.acked) { st = "ack"; text = "Acknowledged"; }
+    else if (live.alert === 2) { st = "alarm"; text = "Alarm · below " + ALARM + "°"; }
+    else if (live.alert === 1) { st = "warn"; text = "Warning · cooling"; }
+    else { st = "ok"; text = "Normal"; }
+  }
+  document.body.className = "st-" + st;
+  $("badgeText").textContent = text;
+  $("ackBtn").classList.toggle("pulse", st === "alarm" || st === "warn");
+
+  const core = live ? toF(live.core) : null;
+  if (core !== shown) animateTemp(core);
+  const rate = coolingRate();
+  $("trend").innerHTML = rate == null ? "&nbsp;" : (rate < -0.02 ? "▼ cooling " : rate > 0.02 ? "▲ warming " : "● steady ") + "<b>" + Math.abs(rate).toFixed(2) + "</b> °F/min";
+  $("rate").textContent = rate == null ? "—" : (rate > 0 ? "+" : "") + rate.toFixed(2);
+  $("skin").textContent = fmt(live && toF(live.skin));
+  $("env").textContent = fmt(live && toF(live.env));
+  if (live) {
+    const m = Math.floor(live.seconds / 60), sec = Math.floor(live.seconds % 60);
+    $("ttime").textContent = m + ":" + String(sec).padStart(2, "0");
+    $("probes").textContent = live.probes + " probe" + (live.probes === 1 ? "" : "s") + " found" + (live.heater ? " · heater on" : "");
+    $("muteBtn").querySelector("span").textContent = live.muted ? "Unmute" : "Mute";
+    $("muteBtn").classList.toggle("muted", live.muted);
+  } else { $("ttime").textContent = "—"; $("probes").textContent = "—"; }
+  $("mutebar").classList.toggle("show", !!(live && live.muted));
+  phoneTick(live);
+  $("csvRows").textContent = s.csv_rows ? s.csv_rows + " rows logged" : "";
+
+  if (s.events.length !== lastEventCount || s.events.length === 30) {
+    lastEventCount = s.events.length;
+    $("log").innerHTML = s.events.slice().reverse().map(([t, msg]) =>
+      `<li class="${/alert|alarm|reminder|worse/.test(msg) ? "hot" : ""}"><time>${new Date(t * 1000).toLocaleTimeString()}</time>${msg.replace(/</g, "&lt;")}</li>`).join("");
+  }
+}
+
+/* ---------- phone alarm ----------
+   Beeps through the phone speaker (Web Audio) and vibrates (Android Chrome only: iPhones
+   do not let web pages vibrate). Follows the board: silent when acknowledged or muted.
+   Browsers only allow sound after a tap, so after a reload one tap anywhere re-arms it. */
+let actx = null, phoneOn = localStorage.getItem("phoneAlarm") === "1", lastBeep = 0, phoneTestUntil = 0;
+const soundReady = () => actx && actx.state === "running";
+function ensureAudio() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state !== "running") actx.resume().then(phoneUi, () => {});
+  tone(440, actx.currentTime, 0.05, 0.0001);            // silent blip: unlocks iPhone audio inside the tap
+}
+function tone(freq, start, dur, vol) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = "square"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(vol, start + 0.01);
+  g.gain.setValueAtTime(vol, start + dur - 0.02); g.gain.linearRampToValueAtTime(0, start + dur);
+  o.connect(g).connect(actx.destination); o.start(start); o.stop(start + dur + 0.01);
+}
+function phoneAlert(level) {                              // 2 = alarm, 1 = warning
+  if (soundReady()) {
+    const t = actx.currentTime;
+    if (level === 2) [0, 0.25, 0.5].forEach(d => tone(1760, t + d, 0.15, 0.5));
+    else tone(880, t, 0.3, 0.3);
+  }
+  if (navigator.vibrate) navigator.vibrate(level === 2 ? [400, 150, 400] : [200]);
+}
+function phoneUi() {
+  const b = $("phoneBtn");
+  b.classList.toggle("armed", phoneOn);
+  b.querySelector("span").textContent = !phoneOn ? "Phone alarm: off" : soundReady() ? "Phone alarm: on" : "Phone alarm: tap to arm";
+}
+$("phoneBtn").addEventListener("click", () => {
+  phoneOn = !phoneOn; localStorage.setItem("phoneAlarm", phoneOn ? "1" : "0");
+  if (phoneOn) { ensureAudio(); setTimeout(() => phoneAlert(1), 150); toast("Phone alarm on: keep this page open"); }
+  else { if (navigator.vibrate) navigator.vibrate(0); toast("Phone alarm off"); }
+  phoneUi();
+});
+addEventListener("pointerdown", e => { if (phoneOn && !soundReady() && e.target.closest("#phoneBtn") == null) ensureAudio(); });
+function phoneTick(live) {
+  phoneUi();
+  if (!phoneOn) return;
+  let level = 0;
+  if (Date.now() < phoneTestUntil) level = 2;
+  else if (live && live.core != null && !live.acked && !live.muted) level = live.alert || 0;
+  if (!level) return;
+  if (Date.now() - lastBeep >= (level === 2 ? 900 : 2900)) { lastBeep = Date.now(); phoneAlert(level); }
+}
+
+/* ---------- chart ---------- */
+function drawChart() {
+  const svg = $("chart"), W = svg.clientWidth || 1000, H = 300, L = 42, R = 14, T = 12, B = 28;
+  const now = Date.now() / 1000, t0 = now - rangeMin * 60;
+  const pts = history.filter(h => h[0] >= t0);
+  const vals = pts.flatMap(h => [h[1], h[2], h[3]]).filter(v => v != null).concat([ALARM, WARN]);
+  const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
+  const x = t => L + (t - t0) / (now - t0) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const step = (hi - lo) > 40 ? 10 : (hi - lo) > 16 ? 5 : (hi - lo) > 8 ? 2 : 1;
+  let g = "";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step)
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.06)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}°</text>`;
+  const tick = rangeMin <= 5 ? 60 : rangeMin <= 15 ? 180 : 600;
+  for (let t = Math.ceil(t0 / tick) * tick; t <= now; t += tick)
+    g += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</text>`;
+  const band = (a, b, c, o) => { const y0 = y(Math.min(b, hi)), y1 = y(Math.max(a, lo)); return y1 > y0 ? `<rect x="${L}" width="${W - L - R}" y="${y0}" height="${y1 - y0}" fill="${c}" opacity="${o}"/>` : ""; };
+  const zones = band(lo, ALARM, "var(--alarm)", .10) + band(ALARM, WARN, "var(--warn)", .07)
+    + `<line x1="${L}" x2="${W - R}" y1="${y(ALARM)}" y2="${y(ALARM)}" stroke="var(--alarm)" stroke-dasharray="5 5" opacity=".8"/>
+       <text x="${W - R}" y="${y(ALARM) + 15}" text-anchor="end" style="fill:var(--alarm)">alarm ${ALARM}°</text>
+       <line x1="${L}" x2="${W - R}" y1="${y(WARN)}" y2="${y(WARN)}" stroke="var(--warn)" stroke-dasharray="5 5" opacity=".8"/>
+       <text x="${W - R}" y="${y(WARN) - 6}" text-anchor="end" style="fill:var(--warn)">warning ${WARN}°</text>`;
+  const path = i => { let d = "", pen = false; for (const h of pts) { if (h[i] == null) { pen = false; continue; } d += (pen ? "L" : "M") + x(h[0]).toFixed(1) + "," + y(h[i]).toFixed(1); pen = true; } return d; };
+  const coreD = path(1);
+  const corePts = pts.filter(h => h[1] != null);
+  const area = corePts.length > 1 ? coreD + `L${x(corePts[corePts.length - 1][0]).toFixed(1)},${H - B}L${x(corePts[0][0]).toFixed(1)},${H - B}Z` : "";
+  const last = corePts[corePts.length - 1];
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="cFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#4fc3ff" stop-opacity=".45"/><stop offset="1" stop-color="#4fc3ff" stop-opacity="0"/></linearGradient>
+      <filter id="lglow" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    ${zones}<g>${g}</g>
+    ${area && !coreD.includes("M", 1) ? `<path d="${area}" fill="url(#cFill)"/>` : ""}
+    <path d="${path(3)}" fill="none" stroke="var(--env)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="${path(2)}" fill="none" stroke="var(--skin)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="${coreD}" fill="none" stroke="var(--core)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" filter="url(#lglow)"/>
+    ${last ? `<circle cx="${x(last[0])}" cy="${y(last[1])}" r="9" fill="var(--core)" opacity=".25"><animate attributeName="r" values="5;14;5" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".5;0;.5" dur="2s" repeatCount="indefinite"/></circle>
+      <circle cx="${x(last[0])}" cy="${y(last[1])}" r="5" fill="#fff" stroke="var(--core)" stroke-width="2.5"/>` : ""}
+    <line id="cross" y1="${T}" y2="${H - B}" stroke="rgba(255,255,255,.35)" style="display:none"/>
+    <rect id="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
+  const hit = $("hit"), tip = $("tip"), cross = $("cross");
+  hit.addEventListener("mousemove", e => {
+    if (!pts.length) return;
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, t = t0 + (px - L) / (W - L - R) * (now - t0);
+    let best = pts[0]; for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    cross.setAttribute("x1", x(best[0])); cross.setAttribute("x2", x(best[0])); cross.style.display = "";
+    tip.innerHTML = `<b>${new Date(best[0] * 1000).toLocaleTimeString()}</b><i style="background:var(--core)"></i>Core ${fmt(best[1])}<br><i style="background:var(--skin)"></i>Skin ${fmt(best[2])}<br><i style="background:var(--env)"></i>Air ${fmt(best[3])}`;
+    tip.style.display = "block"; tip.style.left = (e.clientX + 16) + "px"; tip.style.top = (e.clientY + 16) + "px";
+  });
+  hit.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.style.display = "none"; });
+}
+
+/* ---------- Bluetooth ----------
+   Opened over https (GitHub Pages) the page talks to the board by Bluetooth instead of
+   fetching from it: Android Chrome only (Web Bluetooth). Protocol: see the firmware. */
+const BLE_MODE = location.protocol === "https:" || new URLSearchParams(location.search).has("ble");   // ?ble: try it on localhost
+const BLE = { svc: "7d4e0001-5a3b-4c8e-9f21-3b6a1c0d2e10", live: "7d4e0002-5a3b-4c8e-9f21-3b6a1c0d2e10",
+              cmd: "7d4e0003-5a3b-4c8e-9f21-3b6a1c0d2e10", reply: "7d4e0004-5a3b-4c8e-9f21-3b6a1c0d2e10" };
+/* ble-pure-start: no browser objects here, unit-tested by test_server.py */
+const bleNum = x => x === "" || x == null ? null : +x;
+function parseBleLive(t) {             // "@,...,S<total>,E<seq>" -> {live,total,seq}, or null if cut short
+  const f = t.trim().split(",");
+  if (f.length < 14 || f[0] !== "@" || !/^S\d+$/.test(f[12]) || !/^E\d+$/.test(f[13])) return null;
+  return { total: +f[12].slice(1), seq: +f[13].slice(1), live: {
+    seconds: +f[1], core: bleNum(f[2]), skin: bleNum(f[3]), env: bleNum(f[4]), alert: +f[5],
+    acked: f[6] === "1", muted: f[7] === "1", heater: f[8] === "1", probes: +f[9], warn: +f[10], alarm: +f[11] } };
+}
+function parseBlePage(r) {              // "first|a;b;" -> {first, items:[...]}
+  const i = r.indexOf("|");
+  return { first: +r.slice(0, i), items: r.slice(i + 1).split(";").filter(Boolean) };
+}
+function parseBleHistory(r, nowSec) {   // -> [[sampleNo, epochSec, coreC, skinC, envC], ...]
+  const p = parseBlePage(r);
+  return p.items.map((it, i) => { const [ago, c, s, e] = it.split(",");
+    return [p.first + i, nowSec - ago / 1000, bleNum(c), bleNum(s), bleNum(e)]; });
+}
+function parseBleEvent(r, nowSec) {     // "seq|ago_ms|text" -> {seq, t, text}, or null
+  const a = r.indexOf("|"), b = r.indexOf("|", a + 1);
+  if (a < 0 || b < 0) return null;
+  return { seq: +r.slice(0, a), t: nowSec - r.slice(a + 1, b) / 1000, text: r.slice(b + 1) };
+}
+const CSV_HEADER_F = "time_min,env_f,skin_f,core_f,core_minus_skin_f,core_rate_f_per_min,heater,alert";
+function rowToF(row) {                  // same as server.py row_to_fahrenheit
+  const f = row.split(",");
+  if (f.length !== 8) return row;
+  const conv = (c, off) => c === "" ? "" : (c * 9 / 5 + off).toFixed(2);
+  f[1] = conv(f[1], 32); f[2] = conv(f[2], 32); f[3] = conv(f[3], 32); f[4] = conv(f[4], 0); f[5] = conv(f[5], 0);
+  return f.join(",");
+}
+/* ble-pure-end */
+
+const ble = { dev: null, live: null, cmd: null, reply: null, connecting: false, wanted: false };
+const bleState = { connected: false, live: null, lastAt: 0, events: [], seq: 0, seen: new Set(), fetchingEvents: false };
+const enc = s => new TextEncoder().encode(s), dec = v => new TextDecoder().decode(v);
+let gattQueue = Promise.resolve();
+function gatt(fn) { const p = gattQueue.then(fn); gattQueue = p.catch(() => {}); return p; }   // one GATT call at a time
+async function ask(q) {
+  return gatt(async () => { await ble.cmd.writeValueWithResponse(enc(q)); return dec(await ble.reply.readValue()); });
+}
+function bleMsg(t, btn) { $("bleMsg").textContent = t; if (btn !== undefined) { $("bleBtn").textContent = btn || "Connect"; $("bleBtn").disabled = btn === null; } }
+
+function addPoint(k, epoch, c, s, e) {
+  if (bleState.seen.has(k)) return false;
+  bleState.seen.add(k);
+  history.push([epoch, toF(c), toF(s), toF(e)]);
+  return true;
+}
+function onLiveValue(ev) {
+  const p = parseBleLive(dec(ev.target.value));
+  if (!p) { gatt(() => ble.live.readValue()).catch(() => {}); return; }   // notification cut short: read it whole
+  bleState.live = p.live; bleState.lastAt = Date.now();
+  if (addPoint(p.total - 1, Date.now() / 1000, p.live.core, p.live.skin, p.live.env)) lastTs = Date.now() / 1000;
+  if (p.seq > bleState.seq) fetchEvents();
+}
+async function fetchEvents() {
+  if (bleState.fetchingEvents) return;
+  bleState.fetchingEvents = true;
+  try {
+    for (;;) {
+      const e = parseBleEvent(await ask("E" + (bleState.seq + 1)), Date.now() / 1000);
+      if (!e) break;
+      bleState.seq = e.seq; bleState.events.push([e.t, e.text]);
+    }
+    bleState.events = bleState.events.slice(-30);
+  } catch (e) {} finally { bleState.fetchingEvents = false; }
+}
+async function backfill() {             // the last hour of readings, so the chart is full straight away
+  bleMsg("Loading the last hour…", null);
+  let k = 0;
+  for (;;) {
+    const pts = parseBleHistory(await ask("H" + k), Date.now() / 1000);
+    if (!pts.length) break;
+    pts.forEach(([n, t, c, s, e]) => addPoint(n, t, c, s, e));
+    k = pts[pts.length - 1][0] + 1;
+  }
+  history.sort((a, b) => a[0] - b[0]);
+  if (history.length) lastTs = history[history.length - 1][0];
+}
+async function bleConnect() {
+  if (ble.connecting) return;
+  ble.connecting = true; ble.wanted = true;
+  try {
+    if (!ble.dev) {
+      ble.dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE.svc] }] });
+      ble.dev.addEventListener("gattserverdisconnected", bleLost);
+    }
+    bleMsg("Connecting to " + (ble.dev.name || "the board") + "…", null);
+    const svc = await (await ble.dev.gatt.connect()).getPrimaryService(BLE.svc);
+    [ble.live, ble.cmd, ble.reply] = await Promise.all([BLE.live, BLE.cmd, BLE.reply].map(u => svc.getCharacteristic(u)));
+    ble.live.addEventListener("characteristicvaluechanged", onLiveValue);
+    await ble.live.startNotifications();
+    bleState.connected = true;
+    await gatt(() => ble.live.readValue());
+    await backfill();
+    await fetchEvents();
+    bleMsg("Connected", "Disconnect");
+  } catch (e) {
+    if (e.name === "NotFoundError") { bleMsg(/cancel/i.test(e.message) ? "No board picked" : e.message, "Connect"); ble.wanted = false; ble.dev = null; }   // user closed the chooser
+    else if (ble.dev && ble.wanted) { bleMsg("Board not reachable, retrying…", "Stop"); setTimeout(bleConnect, 3000); }
+    else bleMsg("Could not connect: " + e.message, "Connect");
+  } finally { ble.connecting = false; }
+}
+function bleLost() {
+  bleState.connected = false; bleState.live = null;
+  if (ble.wanted) { bleMsg("Connection lost, reconnecting…", "Stop"); setTimeout(bleConnect, 1500); }
+  else bleMsg("Bluetooth: not connected", "Connect");
+}
+$("bleBtn").addEventListener("click", () => {
+  if (ble.wanted && (bleState.connected || $("bleBtn").textContent === "Stop")) {
+    ble.wanted = false; if (ble.dev && ble.dev.gatt.connected) ble.dev.gatt.disconnect(); else bleLost();
+  } else bleConnect();
+});
+async function sendCmd(c) {
+  if (!BLE_MODE) return fetch("api/cmd?c=" + c, { method: "POST" });
+  if (!bleState.connected) return { ok: false };
+  await gatt(() => ble.cmd.writeValueWithResponse(enc(c)));
+  return { ok: true };
+}
+async function downloadCsvBle(e) {
+  e.preventDefault();
+  if (!bleState.connected) { toast("Board not connected"); return; }
+  toast("Reading the trial from the board…");
+  const rows = [];
+  for (;;) {
+    const p = parseBlePage(await ask("R" + rows.length));
+    if (!p.items.length) break;
+    rows.push(...p.items);
+  }
+  const blob = new Blob([CSV_HEADER_F + "\n" + rows.map(rowToF).join("\n") + "\n"], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "trial_fahrenheit.csv"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function bleTick() {
+  const fresh = bleState.connected && Date.now() - bleState.lastAt < 10000;
+  history = history.filter(h => h[0] >= Date.now() / 1000 - 3600);
+  render({ connected: bleState.connected, live: fresh ? bleState.live : null, port: "Bluetooth", ip: "",
+           events: bleState.events, csv_rows: 0, history: [] });
+  drawChart();
+}
+
+/* ---------- polling ---------- */
+async function poll() {
+  try {
+    const s = await (await fetch("api/state?since=" + lastRaw)).json();
+    // The laptop server stamps points with the clock time; the board (no clock) with its
+    // milliseconds since start, plus now_ms so we can turn them into clock times here.
+    const toEpoch = s.now_ms != null ? (raw => Date.now() / 1000 - (s.now_ms - raw) / 1000) : (raw => raw);
+    if (s.history.length) {
+      lastRaw = s.history[s.history.length - 1][0];
+      if (s.now_ms != null && s.history[0][0] < (history.lastMs || 0)) history = [];   // board restarted
+      history.lastMs = lastRaw;
+      history = history.concat(s.history.map(h => [toEpoch(h[0]), toF(h[1]), toF(h[2]), toF(h[3])]));
+      lastTs = history[history.length - 1][0];
+    }
+    s.events = s.events.map(([t, m]) => [toEpoch(t), m]);
+    const keepMs = history.lastMs; history = history.filter(h => h[0] >= Date.now() / 1000 - 3600); history.lastMs = keepMs;
+    render(s); drawChart();
+  } catch (e) {
+    $("pill").className = "pill bad"; $("conn").textContent = "Web server stopped: run python3 server.py";
+  }
+}
+drawGauge(null);
+if (BLE_MODE) {
+  $("blebar").classList.add("show");
+  if (!navigator.bluetooth) bleMsg("This browser can't use Bluetooth: open this page in Chrome on Android", null);
+  document.querySelector(".csv a").addEventListener("click", e => downloadCsvBle(e).catch(err => toast("Bluetooth error: " + err.message)));
+  bleTick(); setInterval(bleTick, 1000);
+} else { poll(); setInterval(poll, 1000); }
+addEventListener("resize", drawChart);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});   // needs https or localhost
+</script>
+</body>
+</html>
