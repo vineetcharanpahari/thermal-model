@@ -93,6 +93,24 @@
   @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
   .limits { margin-top: 12px; font-size: 13px; color: var(--muted); }
   .limits b.w { color: var(--warn); } .limits b.a { color: var(--alarm); }
+  .limits .edit { margin-left: 8px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--text, #e8eefc);
+                  background: rgba(255,255,255,.08); border: 1px solid var(--panel-b); border-radius: 999px; padding: 3px 12px; }
+  .lim-back { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+              background: rgba(3,6,14,.7); backdrop-filter: blur(6px); padding: 16px; }
+  .lim-back.show { display: flex; }
+  .lim { width: min(440px, 100%); background: rgba(15,22,40,.97); border: 1px solid var(--panel-b); border-radius: 20px;
+         padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+  .lim h2 { margin: 0 0 4px; font-size: 18px; } .lim p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .lim .grp { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; margin: 12px 0 6px; }
+  .lim .grp.cold { color: #4fc3ff; } .lim .grp.hot { color: var(--alarm); }
+  .lim label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; font-size: 14px; }
+  .lim input { width: 96px; font: inherit; font-size: 16px; text-align: right; color: inherit; background: rgba(255,255,255,.06);
+               border: 1px solid var(--panel-b); border-radius: 10px; padding: 7px 10px; }
+  .lim .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .lim .row button { flex: 1; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; color: inherit; padding: 9px 12px;
+                     background: rgba(255,255,255,.07); border: 1px solid var(--panel-b); border-radius: 12px; }
+  .lim .row button.save { background: linear-gradient(90deg, #2b59ff, #7a3cff); border: 0; color: #fff; }
+  .lim .err { color: var(--alarm); font-size: 13px; min-height: 18px; margin-top: 8px; }
 
   /* right column */
   .side { display: grid; grid-template-rows: auto 1fr; gap: 16px; }
@@ -177,6 +195,26 @@
   <button id="unmuteBtn">Unmute</button>
 </div>
 
+<div class="lim-back" id="limBack">
+  <div class="lim">
+    <h2>Alarm limits</h2>
+    <p>In °F. Saved on the board, so they stay after a restart.</p>
+    <div class="grp cold">❄ Too cold</div>
+    <label>Warning below <input id="limW" type="number" step="0.1" inputmode="decimal"></label>
+    <label>Alarm below <input id="limA" type="number" step="0.1" inputmode="decimal"></label>
+    <label>Skin warning below <input id="limK" type="number" step="0.1" inputmode="decimal"></label>
+    <div class="grp hot">🔥 Too hot</div>
+    <label>Warning above <input id="limHW" type="number" step="0.1" inputmode="decimal"></label>
+    <label>Alarm above <input id="limHA" type="number" step="0.1" inputmode="decimal"></label>
+    <div class="row">
+      <button data-preset="15,10,10,38,40" title="Cold 59/50 °F, hot 100.4/104 °F">Bench test (ice water)</button>
+      <button data-preset="36,35,28,38,40" title="Cold 96.8/95 °F, skin 82.4 °F, hot 100.4/104 °F">Real trial (body temp)</button>
+    </div>
+    <div class="err" id="limErr"></div>
+    <div class="row"><button id="limCancel">Cancel</button><button class="save" id="limSave">Save to board</button></div>
+  </div>
+</div>
+
 <div class="blebar" id="blebar">
   <span id="bleMsg">Bluetooth: not connected</span>
   <button id="bleBtn">Connect</button>
@@ -203,7 +241,9 @@
         </div>
       </div>
       <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">No reading</span></div>
-      <div class="limits">Warning below <b class="w" id="warnTxt">--</b> · Alarm below <b class="a" id="alarmTxt">--</b></div>
+      <div class="limits">❄ Cold: warn <b class="w" id="warnTxt">--</b> · alarm <b class="a" id="alarmTxt">--</b>
+        &nbsp; 🔥 Hot: warn <b class="w" id="hwarnTxt">--</b> · alarm <b class="a" id="halarmTxt">--</b>
+        <button class="edit" id="limEdit">Edit limits</button></div>
     </div>
 
     <div class="side">
@@ -262,7 +302,7 @@ const $ = id => document.getElementById(id);
 const toF = c => c == null ? null : c * 9 / 5 + 32;
 const fmt = v => v == null ? "—" : v.toFixed(1) + "°";   // v already in °F
 const G_MIN = 30, G_MAX = 110;                       // gauge scale, °F
-let history = [], lastTs = 0, lastRaw = 0, rangeMin = 15, WARN = 59, ALARM = 50, shown = null, lastEventCount = 0;
+let history = [], lastTs = 0, lastRaw = 0, rangeMin = 15, WARN = 59, ALARM = 50, SKINW = 50, HWARN = 100.4, HALARM = 104, shown = null, lastEventCount = 0;
 
 /* ---------- controls ---------- */
 const NAMES = { t: "Testing alarm for 3 s", k: "Alert acknowledged", m: "Sound toggled", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
@@ -305,7 +345,8 @@ function drawGauge(v) {
               <text x="${tx}" y="${ty + 4}" text-anchor="middle" fill="#8d9ab3" font-size="12">${t}°</text>`;
   }
   const val = v == null ? null : v;
-  const color = val == null ? "#3a4663" : val < ALARM ? "var(--alarm)" : val < WARN ? "var(--warn)" : "url(#gGood)";
+  const color = val == null ? "#3a4663" : val < ALARM || val >= HALARM ? "var(--alarm)" : val < WARN || val >= HWARN ? "var(--warn)" : "url(#gGood)";
+  const cl = t => Math.max(G_MIN, Math.min(G_MAX, t));
   const [nx, ny] = val == null ? [0, 0] : pt(ang(val), RAD);
   $("gauge").innerHTML = `
     <defs>
@@ -315,7 +356,9 @@ function drawGauge(v) {
     <path d="${arc(G_MIN, G_MAX, RAD)}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="22" stroke-linecap="round"/>
     <path d="${arc(G_MIN, ALARM, RAD + 16)}" fill="none" stroke="var(--alarm)" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>
     <path d="${arc(ALARM, WARN, RAD + 16)}" fill="none" stroke="var(--warn)" stroke-opacity=".55" stroke-width="4"/>
-    <path d="${arc(WARN, G_MAX, RAD + 16)}" fill="none" stroke="var(--ok)" stroke-opacity=".4" stroke-width="4" stroke-linecap="round"/>
+    <path d="${arc(WARN, cl(HWARN), RAD + 16)}" fill="none" stroke="var(--ok)" stroke-opacity=".4" stroke-width="4"/>
+    ${HWARN < G_MAX ? `<path d="${arc(cl(HWARN), cl(HALARM), RAD + 16)}" fill="none" stroke="var(--warn)" stroke-opacity=".55" stroke-width="4"/>` : ""}
+    ${HALARM < G_MAX ? `<path d="${arc(cl(HALARM), G_MAX, RAD + 16)}" fill="none" stroke="var(--alarm)" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>` : ""}
     ${ticks}
     ${val == null ? "" : `<path d="${arc(G_MIN, val, RAD)}" fill="none" stroke="${color}" stroke-width="22" stroke-linecap="round" filter="url(#glow)"/>
       <circle cx="${nx}" cy="${ny}" r="13" fill="#fff" filter="url(#glow)"/><circle cx="${nx}" cy="${ny}" r="6" fill="${color}"/>`}`;
@@ -345,7 +388,10 @@ function coolingRate() {
 function render(s) {
   const live = s.live;
   if (live && live.alarm != null) { WARN = +toF(live.warn).toFixed(1); ALARM = +toF(live.alarm).toFixed(1); }
-  $("warnTxt").textContent = WARN + " °F"; $("alarmTxt").textContent = ALARM + " °F";
+  if (live && live.skin_warn != null) SKINW = +toF(live.skin_warn).toFixed(1);
+  if (live && live.high_alarm != null) { HWARN = +toF(live.high_warn).toFixed(1); HALARM = +toF(live.high_alarm).toFixed(1); }
+  $("warnTxt").textContent = WARN + "°"; $("alarmTxt").textContent = ALARM + "°";
+  $("hwarnTxt").textContent = HWARN + "°"; $("halarmTxt").textContent = HALARM + "°";
 
   const pill = $("pill");
   pill.className = "pill " + (s.connected && live ? "on" : s.connected ? "" : "bad");
@@ -355,8 +401,8 @@ function render(s) {
   let st = "off", text = s.connected ? "No core probe" : "Plug in the board";
   if (live && live.core != null) {
     if (live.acked) { st = "ack"; text = "Acknowledged"; }
-    else if (live.alert === 2) { st = "alarm"; text = "Alarm · below " + ALARM + "°"; }
-    else if (live.alert === 1) { st = "warn"; text = "Warning · cooling"; }
+    else if (live.alert === 2) { st = "alarm"; text = live.hot ? "Too hot · above " + HALARM + "°" : "Alarm · below " + ALARM + "°"; }
+    else if (live.alert === 1) { st = "warn"; text = live.hot ? "Warning · too warm" : "Warning · cooling"; }
     else { st = "ok"; text = "Normal"; }
   }
   document.body.className = "st-" + st;
@@ -456,7 +502,11 @@ function drawChart() {
     + `<line x1="${L}" x2="${W - R}" y1="${y(ALARM)}" y2="${y(ALARM)}" stroke="var(--alarm)" stroke-dasharray="5 5" opacity=".8"/>
        <text x="${W - R}" y="${y(ALARM) + 15}" text-anchor="end" style="fill:var(--alarm)">alarm ${ALARM}°</text>
        <line x1="${L}" x2="${W - R}" y1="${y(WARN)}" y2="${y(WARN)}" stroke="var(--warn)" stroke-dasharray="5 5" opacity=".8"/>
-       <text x="${W - R}" y="${y(WARN) - 6}" text-anchor="end" style="fill:var(--warn)">warning ${WARN}°</text>`;
+       <text x="${W - R}" y="${y(WARN) - 6}" text-anchor="end" style="fill:var(--warn)">warning ${WARN}°</text>`
+    + band(HWARN, HALARM, "var(--warn)", .07) + band(HALARM, hi, "var(--alarm)", .10)
+    + [[HWARN, "var(--warn)", "hot warning"], [HALARM, "var(--alarm)", "hot alarm"]].filter(([v]) => v > lo && v < hi).map(([v, c, n]) =>
+      `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${c}" stroke-dasharray="5 5" opacity=".8"/>
+       <text x="${W - R}" y="${y(v) + 15}" text-anchor="end" style="fill:${c}">${n} ${v}°</text>`).join("");
   const path = i => { let d = "", pen = false; for (const h of pts) { if (h[i] == null) { pen = false; continue; } d += (pen ? "L" : "M") + x(h[0]).toFixed(1) + "," + y(h[i]).toFixed(1); pen = true; } return d; };
   const coreD = path(1);
   const corePts = pts.filter(h => h[1] != null);
@@ -498,11 +548,13 @@ const BLE = { svc: "7d4e0001-5a3b-4c8e-9f21-3b6a1c0d2e10", live: "7d4e0002-5a3b-
 /* ble-pure-start: no browser objects here, unit-tested by test_server.py */
 const bleNum = x => x === "" || x == null ? null : +x;
 function parseBleLive(t) {             // "@,...,S<total>,E<seq>" -> {live,total,seq}, or null if cut short
-  const f = t.trim().split(",");
-  if (f.length < 14 || f[0] !== "@" || !/^S\d+$/.test(f[12]) || !/^E\d+$/.test(f[13])) return null;
-  return { total: +f[12].slice(1), seq: +f[13].slice(1), live: {
+  const f = t.trim().split(","), n = f.length;
+  if (n < 14 || f[0] !== "@" || !/^S\d+$/.test(f[n - 2]) || !/^E\d+$/.test(f[n - 1])) return null;
+  const opt = i => i < n - 2 ? +f[i] : null;
+  return { total: +f[n - 2].slice(1), seq: +f[n - 1].slice(1), live: {
     seconds: +f[1], core: bleNum(f[2]), skin: bleNum(f[3]), env: bleNum(f[4]), alert: +f[5],
-    acked: f[6] === "1", muted: f[7] === "1", heater: f[8] === "1", probes: +f[9], warn: +f[10], alarm: +f[11] } };
+    acked: f[6] === "1", muted: f[7] === "1", heater: f[8] === "1", probes: +f[9], warn: +f[10], alarm: +f[11],
+    skin_warn: opt(12), high_warn: opt(13), high_alarm: opt(14), hot: f[15] === "1" && n - 2 > 15 } };
 }
 function parseBlePage(r) {              // "first|a;b;" -> {first, items:[...]}
   const i = r.indexOf("|");
@@ -621,7 +673,7 @@ $("bleAll").addEventListener("click", () => {
   bleShowAll = true; ble.dev = null; bleConnect();
 });
 async function sendCmd(c) {
-  if (!BLE_MODE) return fetch("api/cmd?c=" + c, { method: "POST" });
+  if (!BLE_MODE) return fetch("api/cmd?c=" + encodeURIComponent(c), { method: "POST" });
   if (!bleState.connected) return { ok: false };
   await gatt(() => ble.cmd.writeValueWithResponse(enc(c)));
   return { ok: true };
@@ -648,6 +700,41 @@ function bleTick() {
            events: bleState.events, csv_rows: 0, history: [] });
   drawChart();
 }
+
+/* ---------- limits editor ---------- */
+/* ble-pure-start2 */
+const fToC = f => Math.round((f - 32) * 5 / 9 * 100) / 100;
+// [warn, alarm, skin, hot warn, hot alarm] in F -> "L..." command in C, or an error message
+function limitsCommand(f) {
+  if (f.some(v => !isFinite(v))) return { error: "Fill in all five numbers" };
+  const [w, a, k, hw, ha] = f;
+  if (!(a < w)) return { error: "Cold alarm must be below the cold warning" };
+  if (!(w < hw)) return { error: "Cold warning must be below the hot warning" };
+  if (!(hw < ha)) return { error: "Hot warning must be below the hot alarm" };
+  const c = f.map(fToC);
+  if (c.some(v => v < -20 || v > 60)) return { error: "Keep limits between -4 °F and 140 °F" };
+  return { cmd: "L" + c.join(",") };
+}
+/* ble-pure-end2 */
+const LIM_IDS = ["limW", "limA", "limK", "limHW", "limHA"];
+function openLimits(valsF) {
+  (valsF || [WARN, ALARM, SKINW, HWARN, HALARM]).forEach((v, i) => $(LIM_IDS[i]).value = (+v).toFixed(1));
+  $("limErr").textContent = ""; $("limBack").classList.add("show");
+}
+$("limEdit").addEventListener("click", () => openLimits());
+$("limCancel").addEventListener("click", () => $("limBack").classList.remove("show"));
+$("limBack").addEventListener("click", e => { if (e.target === $("limBack")) $("limBack").classList.remove("show"); });
+document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () =>
+  openLimits(b.dataset.preset.split(",").map(c => toF(+c)))));
+$("limSave").addEventListener("click", async () => {
+  const r = limitsCommand(LIM_IDS.map(id => parseFloat($(id).value)));
+  if (r.error) { $("limErr").textContent = r.error; return; }
+  try {
+    const res = await sendCmd(r.cmd);
+    if (!res.ok) { $("limErr").textContent = "The board did not accept them (is it connected?)"; return; }
+    $("limBack").classList.remove("show"); toast("Limits saved on the board");
+  } catch (e) { $("limErr").textContent = "Could not reach the board: " + e.message; }
+});
 
 /* ---------- polling ---------- */
 async function poll() {
