@@ -180,6 +180,7 @@
 <div class="blebar" id="blebar">
   <span id="bleMsg">Bluetooth: not connected</span>
   <button id="bleBtn">Connect</button>
+  <button id="bleAll" title="Use this if Thermal-Model is not in the list">Can't see it?</button>
 </div>
 
 <main>
@@ -535,7 +536,7 @@ function gatt(fn) { const p = gattQueue.then(fn); gattQueue = p.catch(() => {});
 async function ask(q) {
   return gatt(async () => { await ble.cmd.writeValueWithResponse(enc(q)); return dec(await ble.reply.readValue()); });
 }
-function bleMsg(t, btn) { $("bleMsg").textContent = t; if (btn !== undefined) { $("bleBtn").textContent = btn || "Connect"; $("bleBtn").disabled = btn === null; } }
+function bleMsg(t, btn) { $("bleMsg").textContent = t; $("bleAll").style.display = btn === "Connect" || btn === undefined && !bleState.connected ? "" : "none"; if (btn !== undefined) { $("bleBtn").textContent = btn || "Connect"; $("bleBtn").disabled = btn === null; } }
 
 function addPoint(k, epoch, c, s, e) {
   if (bleState.seen.has(k)) return false;
@@ -574,16 +575,22 @@ async function backfill() {             // the last hour of readings, so the cha
   history.sort((a, b) => a[0] - b[0]);
   if (history.length) lastTs = history[history.length - 1][0];
 }
+let bleShowAll = false;                 // "Can't see it?": list every Bluetooth device, not just the board
 async function bleConnect() {
   if (ble.connecting) return;
   ble.connecting = true; ble.wanted = true;
   try {
     if (!ble.dev) {
-      ble.dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE.svc] }] });
+      ble.dev = await navigator.bluetooth.requestDevice(bleShowAll
+        ? { acceptAllDevices: true, optionalServices: [BLE.svc] }
+        : { filters: [{ services: [BLE.svc] }, { namePrefix: "Thermal" }], optionalServices: [BLE.svc] });
+      bleShowAll = false;
       ble.dev.addEventListener("gattserverdisconnected", bleLost);
     }
     bleMsg("Connecting to " + (ble.dev.name || "the board") + "…", null);
-    const svc = await (await ble.dev.gatt.connect()).getPrimaryService(BLE.svc);
+    const svc = await (await ble.dev.gatt.connect()).getPrimaryService(BLE.svc)
+      .catch(e => { if (e.name === "NotFoundError") { const d = ble.dev; ble.dev = null; ble.wanted = false; d.gatt.disconnect();
+                    throw new Error("that is not the thermal model: pick Thermal-Model"); } throw e; });
     [ble.live, ble.cmd, ble.reply] = await Promise.all([BLE.live, BLE.cmd, BLE.reply].map(u => svc.getCharacteristic(u)));
     ble.live.addEventListener("characteristicvaluechanged", onLiveValue);
     await ble.live.startNotifications();
@@ -599,14 +606,19 @@ async function bleConnect() {
   } finally { ble.connecting = false; }
 }
 function bleLost() {
+  const was = bleState.connected;
   bleState.connected = false; bleState.live = null;
   if (ble.wanted) { bleMsg("Connection lost, reconnecting…", "Stop"); setTimeout(bleConnect, 1500); }
-  else bleMsg("Bluetooth: not connected", "Connect");
+  else if (was) bleMsg("Bluetooth: not connected", "Connect");   // else keep the message that explains why
 }
 $("bleBtn").addEventListener("click", () => {
   if (ble.wanted && (bleState.connected || $("bleBtn").textContent === "Stop")) {
-    ble.wanted = false; if (ble.dev && ble.dev.gatt.connected) ble.dev.gatt.disconnect(); else bleLost();
+    ble.wanted = false; if (ble.dev && ble.dev.gatt.connected) ble.dev.gatt.disconnect(); else bleMsg("Bluetooth: not connected", "Connect");
   } else bleConnect();
+});
+$("bleAll").addEventListener("click", () => {
+  if (bleState.connected) return;
+  bleShowAll = true; ble.dev = null; bleConnect();
 });
 async function sendCmd(c) {
   if (!BLE_MODE) return fetch("api/cmd?c=" + c, { method: "POST" });
