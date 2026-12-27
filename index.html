@@ -191,8 +191,8 @@
 <div class="grain"></div>
 <div class="flood"></div>
 <div class="mutebar" id="mutebar">
-  <span>🔇 Sound muted</span><small>the alarm will only flash the LED: no buzzer, no vibration, no phone beeps</small>
-  <button id="unmuteBtn">Unmute</button>
+  <span>🔇 Board buzzer off</span><small>the board will only flash its LED; phones with their alarm on still sound</small>
+  <button id="unmuteBtn">Turn on</button>
 </div>
 
 <div class="lim-back" id="limBack">
@@ -260,8 +260,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Test alarm</button>
           <button class="btn ack" data-c="k" id="ackBtn" title="Same as the B button on the board">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Acknowledge</button>
-          <button class="btn" data-c="m" id="muteBtn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6"/><path d="m17 9 6 6"/></svg><span>Mute</span></button>
+          <button class="btn" data-c="m" id="muteBtn" title="The board's own buzzer and vibration only. To mute this device, use Phone alarm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6"/><path d="m17 9 6 6"/></svg><span>Board buzzer: on</span></button>
           <button class="btn" data-c="s" title="Clock back to 0, new CSV">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>New trial</button>
           <button class="btn" data-c="r" title="Restarts the XIAO">
@@ -303,7 +303,7 @@ const G_MIN = 30, G_MAX = 110;                       // gauge scale, °F
 let history = [], lastTs = 0, lastRaw = 0, rangeMin = 15, WARN = 59, ALARM = 50, SKINW = 50, HWARN = 100.4, HALARM = 104, shown = null, lastEventCount = 0;
 
 /* ---------- controls ---------- */
-const NAMES = { t: "Testing alarm for 3 s", k: "Alert acknowledged", m: "Sound toggled", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
+const NAMES = { t: "Testing alarm for 3 s", k: "Alert acknowledged", m: "Board buzzer switched", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
 document.querySelectorAll(".btn[data-c]").forEach(b => b.addEventListener("click", async () => {
   const c = b.dataset.c;
@@ -318,7 +318,7 @@ document.querySelectorAll(".btn[data-c]").forEach(b => b.addEventListener("click
   BLE_MODE ? bleTick() : poll();
 }));
 $("unmuteBtn").addEventListener("click", async () => {
-  try { const r = await sendCmd("m"); toast(r.ok ? "Sound on" : "Board not connected"); }
+  try { const r = await sendCmd("m"); toast(r.ok ? "Board buzzer on" : "Board not connected"); }
   catch (e) { toast(BLE_MODE ? "Bluetooth error: " + e.message : "Web server not running"); }
   BLE_MODE ? bleTick() : poll();
 });
@@ -416,7 +416,7 @@ function render(s) {
     const m = Math.floor(live.seconds / 60), sec = Math.floor(live.seconds % 60);
     $("ttime").textContent = m + ":" + String(sec).padStart(2, "0");
     $("probes").textContent = live.probes + " probe" + (live.probes === 1 ? "" : "s") + " found" + (live.heater ? " · heater on" : "");
-    $("muteBtn").querySelector("span").textContent = live.muted ? "Unmute" : "Mute";
+    $("muteBtn").querySelector("span").textContent = "Board buzzer: " + (live.muted ? "off" : "on");
     $("muteBtn").classList.toggle("muted", live.muted);
   } else { $("ttime").textContent = "—"; $("probes").textContent = "—"; }
   $("mutebar").classList.toggle("show", !!(live && live.muted));
@@ -432,7 +432,8 @@ function render(s) {
 
 /* ---------- phone alarm ----------
    Beeps through the phone speaker (Web Audio) and vibrates (Android Chrome only: iPhones
-   do not let web pages vibrate). Follows the board: silent when acknowledged or muted.
+   do not let web pages vibrate). On or off for this device only. Silent when
+   acknowledged, but not when just the board's buzzer is muted.
    Browsers only allow sound after a tap, so after a reload one tap anywhere re-arms it. */
 let actx = null, phoneOn = localStorage.getItem("phoneAlarm") === "1", lastBeep = 0, phoneTestUntil = 0;
 const soundReady = () => actx && actx.state === "running";
@@ -464,7 +465,7 @@ function phoneUi() {
 $("phoneBtn").addEventListener("click", () => {
   phoneOn = !phoneOn; localStorage.setItem("phoneAlarm", phoneOn ? "1" : "0");
   if (phoneOn) { ensureAudio(); setTimeout(() => phoneAlert(1), 150); toast("Phone alarm on: keep this page open"); }
-  else { if (navigator.vibrate) navigator.vibrate(0); toast("Phone alarm off"); }
+  else { if (navigator.vibrate) navigator.vibrate(0); toast("Only this device is muted"); }
   phoneUi();
 });
 addEventListener("pointerdown", e => { if (phoneOn && !soundReady() && e.target.closest("#phoneBtn") == null) ensureAudio(); });
@@ -473,7 +474,7 @@ function phoneTick(live) {
   if (!phoneOn) return;
   let level = 0;
   if (Date.now() < phoneTestUntil) level = 2;
-  else if (live && live.core != null && !live.acked && !live.muted) level = live.alert || 0;
+  else if (live && live.core != null && !live.acked) level = live.alert || 0;
   if (!level) return;
   if (Date.now() - lastBeep >= (level === 2 ? 900 : 2900)) { lastBeep = Date.now(); phoneAlert(level); }
 }
