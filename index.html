@@ -16,8 +16,8 @@
   :root {
     --bg: #070b14; --panel: rgba(255,255,255,.055); --panel-b: rgba(255,255,255,.11);
     --text: #eef3ff; --muted: #8d9ab3; --dim: #2a3550;
-    --core: #4fc3ff; --skin: #ffb057; --env: #a78bfa;
-    --ok: #34e89e; --warn: #ffc53d; --alarm: #ff4d5e; --ack: #5b8cff;
+    --core: #34e89e; --cwarn: #8fd3ff; --calarm: #3d8bff; --skin: #ffb057; --env: #a78bfa;
+    --ok: #34e89e; --warn: #ffc53d; --alarm: #ff4d5e; --ack: #8b7cff;
     --state: var(--ok);
   }
   * { box-sizing: border-box; }
@@ -37,16 +37,18 @@
   .grain { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .06;
            background-image: radial-gradient(#fff 1px, transparent 1px); background-size: 3px 3px; }
 
-  /* state tints: alarm floods the edges red */
+  /* state tints: an alarm floods the edges, blue for too cold and red for too hot */
   body.st-alarm { --state: var(--alarm); }
   body.st-warn  { --state: var(--warn); }
+  body.st-alarm.cold { --state: var(--calarm); }      /* too cold: blue; too hot: red */
+  body.st-warn.cold  { --state: var(--cwarn); }
   body.st-ack   { --state: var(--ack); }
   body.st-off   { --state: var(--muted); }
   .flood { position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: 0;
-           box-shadow: inset 0 0 160px 40px var(--alarm); transition: opacity .3s; }
+           box-shadow: inset 0 0 160px 40px var(--state); transition: opacity .3s; }
   body.st-alarm .flood { animation: flood .6s ease-in-out infinite alternate; }
   @keyframes flood { from { opacity: .15; } to { opacity: .75; } }
-  body.st-warn .flood { box-shadow: inset 0 0 140px 20px var(--warn); animation: flood 1.4s ease-in-out infinite alternate; }
+  body.st-warn .flood { box-shadow: inset 0 0 140px 20px var(--state); animation: flood 1.4s ease-in-out infinite alternate; }
 
   main { max-width: 1120px; margin: 0 auto; padding: 22px 18px 48px; position: relative; z-index: 1; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -93,6 +95,7 @@
   @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
   .limits { margin-top: 12px; font-size: 13px; color: var(--muted); }
   .limits b.w { color: var(--warn); } .limits b.a { color: var(--alarm); }
+  .limits b.cw { color: var(--cwarn); } .limits b.ca { color: var(--calarm); }
   .limits .edit { margin-left: 8px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--text, #e8eefc);
                   background: rgba(255,255,255,.08); border: 1px solid var(--panel-b); border-radius: 999px; padding: 3px 12px; }
   .lim-back { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
@@ -102,7 +105,7 @@
          padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
   .lim h2 { margin: 0 0 4px; font-size: 18px; } .lim p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
   .lim .grp { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; margin: 12px 0 6px; }
-  .lim .grp.cold { color: #4fc3ff; } .lim .grp.hot { color: var(--alarm); }
+  .lim .grp.cold { color: var(--calarm); } .lim .grp.hot { color: var(--alarm); }
   .lim label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; font-size: 14px; }
   .lim input { width: 96px; font: inherit; font-size: 16px; text-align: right; color: inherit; background: rgba(255,255,255,.06);
                border: 1px solid var(--panel-b); border-radius: 10px; padding: 7px 10px; }
@@ -241,7 +244,7 @@
         </div>
       </div>
       <div class="badge" id="badge"><span class="dot"></span><span id="badgeText">No reading</span></div>
-      <div class="limits">❄ Cold: warn <b class="w" id="warnTxt">--</b> · alarm <b class="a" id="alarmTxt">--</b>
+      <div class="limits">❄ Cold: warn <b class="cw" id="warnTxt">--</b> · alarm <b class="ca" id="alarmTxt">--</b>
         &nbsp; 🔥 Hot: warn <b class="w" id="hwarnTxt">--</b> · alarm <b class="a" id="halarmTxt">--</b>
         <button class="edit" id="limEdit">Edit limits</button></div>
     </div>
@@ -256,7 +259,7 @@
       <div class="card">
         <div class="label">Controls</div>
         <div class="controls">
-          <button class="btn test" data-c="t" title="LED, buzzer and vibration for 3 seconds">
+          <button class="btn test" data-c="t" title="LED, buzzer and vibration: the too-hot pattern, then too cold">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Test alarm</button>
           <button class="btn ack" data-c="k" id="ackBtn" title="Same as the B button on the board">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Acknowledge</button>
@@ -292,6 +295,7 @@
     <div class="label">Board messages</div>
     <ul class="log" id="log"></ul>
   </section>
+  <div class="tag" id="versions" style="text-align:center;margin-top:16px"></div>
 </main>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast"></div>
@@ -305,12 +309,12 @@ const G_MIN = 30, G_MAX = 110;                       // gauge scale, °F
 let history = [], lastTs = 0, lastRaw = 0, rangeMin = 15, WARN = 59, ALARM = 50, SKINW = 50, HWARN = 100.4, HALARM = 104, shown = null, lastEventCount = 0;
 
 /* ---------- controls ---------- */
-const NAMES = { t: "Testing alarm for 3 s", k: "Alert acknowledged", u: "Re-armed: alarm sounding again", m: "Board buzzer switched", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
+const NAMES = { t: "Test: too hot, then too cold", k: "Alert acknowledged", u: "Re-armed: alarm sounding again", m: "Board buzzer switched", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
 document.querySelectorAll(".btn[data-c]").forEach(b => b.addEventListener("click", async () => {
   const c = b.dataset.c;
   if (c === "r" && !confirm("Restart the board? It takes about 10 seconds to come back.")) return;
-  if (c === "t") phoneTestUntil = Date.now() + 3000;    // phone joins the test
+  if (c === "t") phoneTestUntil = Date.now() + 4000;    // phone joins the test
   b.disabled = true;
   try {
     const r = await sendCmd(c);
@@ -345,17 +349,17 @@ function drawGauge(v) {
               <text x="${tx}" y="${ty + 4}" text-anchor="middle" fill="#8d9ab3" font-size="12">${t}°</text>`;
   }
   const val = v == null ? null : v;
-  const color = val == null ? "#3a4663" : val < ALARM || val >= HALARM ? "var(--alarm)" : val < WARN || val >= HWARN ? "var(--warn)" : "url(#gGood)";
+  const color = val == null ? "#3a4663" : val < ALARM ? "var(--calarm)" : val >= HALARM ? "var(--alarm)" : val < WARN ? "var(--cwarn)" : val >= HWARN ? "var(--warn)" : "url(#gGood)";
   const cl = t => Math.max(G_MIN, Math.min(G_MAX, t));
   const [nx, ny] = val == null ? [0, 0] : pt(ang(val), RAD);
   $("gauge").innerHTML = `
     <defs>
-      <linearGradient id="gGood" x1="0" x2="1"><stop offset="0" stop-color="#34e89e"/><stop offset="1" stop-color="#4fc3ff"/></linearGradient>
+      <linearGradient id="gGood" x1="0" x2="1"><stop offset="0" stop-color="#34e89e"/><stop offset="1" stop-color="#7df5c4"/></linearGradient>
       <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs>
     <path d="${arc(G_MIN, G_MAX, RAD)}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="22" stroke-linecap="round"/>
-    <path d="${arc(G_MIN, ALARM, RAD + 16)}" fill="none" stroke="var(--alarm)" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>
-    <path d="${arc(ALARM, WARN, RAD + 16)}" fill="none" stroke="var(--warn)" stroke-opacity=".55" stroke-width="4"/>
+    <path d="${arc(G_MIN, ALARM, RAD + 16)}" fill="none" stroke="var(--calarm)" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>
+    <path d="${arc(ALARM, WARN, RAD + 16)}" fill="none" stroke="var(--cwarn)" stroke-opacity=".55" stroke-width="4"/>
     <path d="${arc(WARN, cl(HWARN), RAD + 16)}" fill="none" stroke="var(--ok)" stroke-opacity=".4" stroke-width="4"/>
     ${HWARN < G_MAX ? `<path d="${arc(cl(HWARN), cl(HALARM), RAD + 16)}" fill="none" stroke="var(--warn)" stroke-opacity=".55" stroke-width="4"/>` : ""}
     ${HALARM < G_MAX ? `<path d="${arc(cl(HALARM), G_MAX, RAD + 16)}" fill="none" stroke="var(--alarm)" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>` : ""}
@@ -385,7 +389,9 @@ function coolingRate() {
   return den ? num / den * 60 : null;
 }
 
+const VERSION = "1.2 (3)";            // set by set_version.py, the same as the apps and the board
 function render(s) {
+  $("versions").textContent = versionLine(VERSION, s.firmware);
   const live = s.live;
   if (live && live.alarm != null) { WARN = +toF(live.warn).toFixed(1); ALARM = +toF(live.alarm).toFixed(1); }
   if (live && live.skin_warn != null) SKINW = +toF(live.skin_warn).toFixed(1);
@@ -400,12 +406,12 @@ function render(s) {
 
   let st = "off", text = s.connected ? "No core probe" : "Plug in the board";
   if (live && live.core != null) {
-    if (live.acked) { st = "ack"; text = "Acknowledged"; }
-    else if (live.alert === 2) { st = "alarm"; text = live.hot ? "Too hot · above " + HALARM + "°" : "Alarm · below " + ALARM + "°"; }
-    else if (live.alert === 1) { st = "warn"; text = live.hot ? "Warning · too warm" : "Warning · cooling"; }
+    if (live.acked) { st = "ack"; text = (live.hot ? "🔥 Too hot" : "❄️ Too cold") + " · acknowledged"; }
+    else if (live.alert === 2) { st = "alarm"; text = live.hot ? "🔥 Too hot · alarm" : "❄️ Too cold · alarm"; }
+    else if (live.alert === 1) { st = "warn"; text = live.hot ? "🔥 Too hot · warning" : "❄️ Too cold · warning"; }
     else { st = "ok"; text = "Normal"; }
   }
-  document.body.className = "st-" + st;
+  document.body.className = "st-" + st + (live && live.hot ? " hot" : " cold");
   $("badgeText").textContent = text;
   $("ackBtn").classList.toggle("pulse", st === "alarm" || st === "warn");
   $("rearmBtn").disabled = !(live && live.acked);   // only while an alert is acknowledged
@@ -452,13 +458,16 @@ function tone(freq, start, dur, vol) {
   g.gain.setValueAtTime(vol, start + dur - 0.02); g.gain.linearRampToValueAtTime(0, start + dur);
   o.connect(g).connect(actx.destination); o.start(start); o.stop(start + dur + 0.01);
 }
-function phoneAlert(level) {                              // 2 = alarm, 1 = warning
+// 2 = alarm, 1 = warning. Too hot: fast, high, rising. Too cold: slow, low, falling.
+function phoneAlert(level, hot) {
   if (soundReady()) {
     const t = actx.currentTime;
-    if (level === 2) [0, 0.25, 0.5].forEach(d => tone(1760, t + d, 0.15, 0.5));
-    else tone(880, t, 0.3, 0.3);
+    if (level === 2 && hot) [1400, 1700, 2050].forEach((f, i) => tone(f, t + i * 0.15, 0.1, 0.5));
+    else if (level === 2) { tone(880, t, 0.35, 0.5); tone(590, t + 0.35, 0.45, 0.5); }
+    else if (hot) { tone(1500, t, 0.09, 0.3); tone(1900, t + 0.16, 0.09, 0.3); }
+    else { tone(740, t, 0.25, 0.3); tone(590, t + 0.25, 0.35, 0.3); }
   }
-  if (navigator.vibrate) navigator.vibrate(level === 2 ? [400, 150, 400] : [200]);
+  if (navigator.vibrate) navigator.vibrate(level === 2 ? (hot ? [120, 90, 120, 90, 120] : [750]) : hot ? [90, 80, 90] : [400]);
 }
 function phoneUi() {
   const b = $("phoneBtn");
@@ -467,7 +476,7 @@ function phoneUi() {
 }
 $("phoneBtn").addEventListener("click", () => {
   phoneOn = !phoneOn; localStorage.setItem("phoneAlarm", phoneOn ? "1" : "0");
-  if (phoneOn) { ensureAudio(); setTimeout(() => phoneAlert(1), 150); toast("Phone alarm on: keep this page open"); }
+  if (phoneOn) { ensureAudio(); setTimeout(() => phoneAlert(1, true), 150); toast("Phone alarm on: keep this page open"); }
   else { if (navigator.vibrate) navigator.vibrate(0); toast("Only this device is muted"); }
   phoneUi();
 });
@@ -475,11 +484,11 @@ addEventListener("pointerdown", e => { if (phoneOn && !soundReady() && e.target.
 function phoneTick(live) {
   phoneUi();
   if (!phoneOn) return;
-  let level = 0;
-  if (Date.now() < phoneTestUntil) level = 2;
+  let level = 0, hot = !!(live && live.hot);
+  if (Date.now() < phoneTestUntil) { level = 2; hot = phoneTestUntil - Date.now() > 2000; }   // test: hot, then cold
   else if (live && live.core != null && !live.acked) level = live.alert || 0;
   if (!level) return;
-  if (Date.now() - lastBeep >= (level === 2 ? 900 : 2900)) { lastBeep = Date.now(); phoneAlert(level); }
+  if (Date.now() - lastBeep >= (level === 2 ? 900 : 2900)) { lastBeep = Date.now(); phoneAlert(level, hot); }
 }
 
 /* ---------- chart ---------- */
@@ -498,11 +507,11 @@ function drawChart() {
   for (let t = Math.ceil(t0 / tick) * tick; t <= now; t += tick)
     g += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</text>`;
   const band = (a, b, c, o) => { const y0 = y(Math.min(b, hi)), y1 = y(Math.max(a, lo)); return y1 > y0 ? `<rect x="${L}" width="${W - L - R}" y="${y0}" height="${y1 - y0}" fill="${c}" opacity="${o}"/>` : ""; };
-  const zones = band(lo, ALARM, "var(--alarm)", .10) + band(ALARM, WARN, "var(--warn)", .07)
-    + `<line x1="${L}" x2="${W - R}" y1="${y(ALARM)}" y2="${y(ALARM)}" stroke="var(--alarm)" stroke-dasharray="5 5" opacity=".8"/>
-       <text x="${W - R}" y="${y(ALARM) + 15}" text-anchor="end" style="fill:var(--alarm)">alarm ${ALARM}°</text>
-       <line x1="${L}" x2="${W - R}" y1="${y(WARN)}" y2="${y(WARN)}" stroke="var(--warn)" stroke-dasharray="5 5" opacity=".8"/>
-       <text x="${W - R}" y="${y(WARN) - 6}" text-anchor="end" style="fill:var(--warn)">warning ${WARN}°</text>`
+  const zones = band(lo, ALARM, "var(--calarm)", .14) + band(ALARM, WARN, "var(--cwarn)", .07)
+    + `<line x1="${L}" x2="${W - R}" y1="${y(ALARM)}" y2="${y(ALARM)}" stroke="var(--calarm)" stroke-dasharray="5 5" opacity=".8"/>
+       <text x="${W - R}" y="${y(ALARM) + 15}" text-anchor="end" style="fill:var(--calarm)">cold alarm ${ALARM}°</text>
+       <line x1="${L}" x2="${W - R}" y1="${y(WARN)}" y2="${y(WARN)}" stroke="var(--cwarn)" stroke-dasharray="5 5" opacity=".8"/>
+       <text x="${W - R}" y="${y(WARN) - 6}" text-anchor="end" style="fill:var(--cwarn)">cold warning ${WARN}°</text>`
     + band(HWARN, HALARM, "var(--warn)", .07) + band(HALARM, hi, "var(--alarm)", .10)
     + [[HWARN, "var(--warn)", "hot warning"], [HALARM, "var(--alarm)", "hot alarm"]].filter(([v]) => v > lo && v < hi).map(([v, c, n]) =>
       `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${c}" stroke-dasharray="5 5" opacity=".8"/>
@@ -515,7 +524,7 @@ function drawChart() {
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.innerHTML = `
     <defs>
-      <linearGradient id="cFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#4fc3ff" stop-opacity=".45"/><stop offset="1" stop-color="#4fc3ff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="cFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#34e89e" stop-opacity=".35"/><stop offset="1" stop-color="#34e89e" stop-opacity="0"/></linearGradient>
       <filter id="lglow" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs>
     ${zones}<g>${g}</g>
@@ -607,23 +616,27 @@ async function fetchEvents() {
     for (;;) {
       const e = parseBleEvent(await ask("E" + (bleState.seq + 1)), Date.now() / 1000);
       if (!e) break;
+      if (bleState.reloadStart) { bleState.events = keepAroundReload(bleState.events, e.t, bleState.reloadStart); bleState.reloadStart = 0; }
       bleState.seq = e.seq; bleState.events.push([e.t, e.text]);
     }
     bleState.events = bleState.events.slice(-30);
   } catch (e) {} finally { bleState.fetchingEvents = false; }
 }
-async function backfill() {             // the last hour of readings, so the chart is full straight away
+async function backfill(start) {             // the last hour of readings, so the chart is full straight away
   bleMsg("Loading the last hour…", null);
-  let k = 0;
+  let k = 0; const fresh = [];
   for (;;) {
     const pts = parseBleHistory(await ask("H" + k), Date.now() / 1000);
     if (!pts.length) break;
-    pts.forEach(([n, t, c, s, e]) => addPoint(n, t, c, s, e));
+    for (const [n, t, c, s, e] of pts)
+      if (!bleState.seen.has(n)) { bleState.seen.add(n); fresh.push([t, toF(c), toF(s), toF(e)]); }
     k = pts[pts.length - 1][0] + 1;
   }
+  if (fresh.length) history = keepAroundReload(history, Math.min(...fresh.map(h => h[0])), start).concat(fresh);
   history.sort((a, b) => a[0] - b[0]);
   if (history.length) lastTs = history[history.length - 1][0];
 }
+const BOARD_FULL = "It takes 3 Bluetooth devices at most: disconnect one if it is full.";
 let bleShowAll = false;                 // "Can't see it?": list every Bluetooth device, not just the board
 async function bleConnect() {
   if (ble.connecting) return;
@@ -641,16 +654,21 @@ async function bleConnect() {
       .catch(e => { if (e.name === "NotFoundError") { const d = ble.dev; ble.dev = null; ble.wanted = false; d.gatt.disconnect();
                     throw new Error("that is not the thermal model: pick Thermal-Model"); } throw e; });
     [ble.live, ble.cmd, ble.reply] = await Promise.all([BLE.live, BLE.cmd, BLE.reply].map(u => svc.getCharacteristic(u)));
+    // The board numbers readings and events from 0 again after a restart, so the numbers from
+    // the last connection mean nothing now: load everything afresh.
+    const start = Date.now() / 1000;
+    bleState.seen = new Set(); bleState.seq = 0; bleState.reloadStart = start;
     ble.live.addEventListener("characteristicvaluechanged", onLiveValue);
     await ble.live.startNotifications();
     bleState.connected = true;
     await gatt(() => ble.live.readValue());
-    await backfill();
+    await backfill(start);
     await fetchEvents();
+    bleState.firmware = parseVersion(await ask("V"));
     bleMsg("Connected", "Disconnect");
   } catch (e) {
-    if (e.name === "NotFoundError") { bleMsg(/cancel/i.test(e.message) ? "No board picked" : e.message, "Connect"); ble.wanted = false; ble.dev = null; }   // user closed the chooser
-    else if (ble.dev && ble.wanted) { bleMsg("Board not reachable, retrying…", "Stop"); setTimeout(bleConnect, 3000); }
+    if (e.name === "NotFoundError") { bleMsg(/cancel/i.test(e.message) ? "No board picked. Not in the list? " + BOARD_FULL : e.message, "Connect"); ble.wanted = false; ble.dev = null; }   // user closed the chooser
+    else if (ble.dev && ble.wanted) { bleMsg("Board not reachable, retrying… " + BOARD_FULL, "Stop"); setTimeout(bleConnect, 3000); }
     else bleMsg("Could not connect: " + e.message, "Connect");
   } finally { ble.connecting = false; }
 }
@@ -693,7 +711,7 @@ async function downloadCsvBle(e) {
 function bleTick() {
   const fresh = bleState.connected && Date.now() - bleState.lastAt < 10000;
   history = history.filter(h => h[0] >= Date.now() / 1000 - 3600);
-  render({ connected: bleState.connected, live: fresh ? bleState.live : null, port: "Bluetooth", ip: "",
+  render({ connected: bleState.connected, live: fresh ? bleState.live : null, firmware: bleState.firmware, port: "Bluetooth", ip: "",
            events: bleState.events, csv_rows: 0, history: [] });
   drawChart();
 }
@@ -712,6 +730,11 @@ function limitsCommand(f) {
   if (c.some(v => v < -20 || v > 60)) return { error: "Keep limits between -4 °F and 140 °F" };
   return { cmd: "L" + c.join(",") };
 }
+const parseVersion = r => (/^V([0-9.]+ \([0-9]+\))$/.exec(r) || [])[1] || null;   // older firmware doesn't answer
+const versionLine = (page, board) => `Page ${page} · Board ${board || "—"}` + (board && board !== page ? " · different versions" : "");
+// Joins what the page already had with a fresh copy from the board, which starts at `first`:
+// keeps older items (the board forgets them when it restarts) and anything live since `start`.
+const keepAroundReload = (items, first, start) => items.filter(x => x[0] < first - 1 || x[0] >= start);
 /* ble-pure-end2 */
 const LIM_IDS = ["limW", "limA", "limK", "limHW", "limHA"];
 function openLimits(valsF) {
@@ -757,7 +780,7 @@ async function poll() {
 drawGauge(null);
 if (BLE_MODE) {
   $("blebar").classList.add("show");
-  if (!navigator.bluetooth) bleMsg("This browser can't use Bluetooth: open this page in Chrome on Android", null);
+  if (!navigator.bluetooth) bleMsg("This browser can't use Bluetooth: open this page in Edge or Chrome on Windows, or Chrome on Android or a Mac", null);
   document.querySelector(".csv a").addEventListener("click", e => downloadCsvBle(e).catch(err => toast("Bluetooth error: " + err.message)));
   bleTick(); setInterval(bleTick, 1000);
 } else { poll(); setInterval(poll, 1000); }
