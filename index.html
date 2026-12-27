@@ -268,6 +268,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Reset board</button>
           <button class="btn" data-c="a" title="Look for probes again">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>Rescan probes</button>
+          <button class="btn" data-c="u" id="rearmBtn" disabled title="Undo Acknowledge: the alert sounds again now">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M2 3l3 3"/><path d="M22 3l-3 3"/></svg>Re-arm</button>
           <button class="btn" id="phoneBtn" title="Beep and vibrate this phone when the alarm goes off (keep this page open, screen on)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/><path d="M2 8v8"/><path d="M22 8v8"/></svg><span>Phone alarm: off</span></button>
         </div>
@@ -303,7 +305,7 @@ const G_MIN = 30, G_MAX = 110;                       // gauge scale, °F
 let history = [], lastTs = 0, lastRaw = 0, rangeMin = 15, WARN = 59, ALARM = 50, SKINW = 50, HWARN = 100.4, HALARM = 104, shown = null, lastEventCount = 0;
 
 /* ---------- controls ---------- */
-const NAMES = { t: "Testing alarm for 3 s", k: "Alert acknowledged", m: "Board buzzer switched", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
+const NAMES = { t: "Testing alarm for 3 s", k: "Alert acknowledged", u: "Re-armed: alarm sounding again", m: "Board buzzer switched", s: "New trial started", r: "Restarting board…", a: "Rescanning probes" };
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
 document.querySelectorAll(".btn[data-c]").forEach(b => b.addEventListener("click", async () => {
   const c = b.dataset.c;
@@ -406,6 +408,7 @@ function render(s) {
   document.body.className = "st-" + st;
   $("badgeText").textContent = text;
   $("ackBtn").classList.toggle("pulse", st === "alarm" || st === "warn");
+  $("rearmBtn").disabled = !(live && live.acked);   // only while an alert is acknowledged
 
   const core = live ? toF(live.core) : null;
   if (core !== shown) animateTemp(core);
