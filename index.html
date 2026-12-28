@@ -228,14 +228,14 @@
   <header>
     <div>
       <h1>Hypothermia Thermal Model</h1>
-      <div class="tag">Live core temperature from the XIAO ESP32C3 · DS18B20 probe</div>
+      <div class="tag">Live surface temperature from the XIAO ESP32C3 · DS18B20 probe</div>
     </div>
     <div class="pill" id="pill"><span class="led"></span><span id="conn">Connecting…</span></div>
   </header>
 
   <section class="hero">
     <div class="card gaugecard">
-      <div class="label" style="align-self:flex-start">Core temperature</div>
+      <div class="label" style="align-self:flex-start">Surface temperature</div>
       <div class="gauge">
         <svg viewBox="0 0 400 300" id="gauge" aria-hidden="true"></svg>
         <div class="readout">
@@ -284,7 +284,7 @@
   <section class="card chartcard">
     <div class="chart-head">
       <div class="legend">
-        <span style="--c: var(--core)">Core temperature</span>
+        <span style="--c: var(--core)">Surface temperature</span>
       </div>
       <div class="seg" id="range"><button data-min="5">5 min</button><button data-min="15" class="on">15 min</button><button data-min="60">1 hour</button></div>
     </div>
@@ -404,7 +404,7 @@ function render(s) {
   const via = s.port === "wifi" ? "Wi-Fi" + (s.ip ? " · " + s.ip : "") : (s.port || "").replace("/dev/", "");
   $("conn").textContent = !s.connected ? "Board not connected" : live ? "Live · " + via : "Waiting for readings…";
 
-  let st = "off", text = s.connected ? "No core probe" : "Plug in the board";
+  let st = "off", text = s.connected ? "No surface probe" : "Plug in the board";
   if (live && live.core != null) {
     if (live.acked) { st = "ack"; text = (live.hot ? "🔥 Too hot" : "❄️ Too cold") + " · acknowledged"; }
     else if (live.alert === 2) { st = "alarm"; text = live.hot ? "🔥 Too hot · alarm" : "❄️ Too cold · alarm"; }
@@ -540,7 +540,7 @@ function drawChart() {
     const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, t = t0 + (px - L) / (W - L - R) * (now - t0);
     let best = pts[0]; for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
     cross.setAttribute("x1", x(best[0])); cross.setAttribute("x2", x(best[0])); cross.style.display = "";
-    tip.innerHTML = `<b>${new Date(best[0] * 1000).toLocaleTimeString()}</b><i style="background:var(--core)"></i>Core ${fmt(best[1])}`;
+    tip.innerHTML = `<b>${new Date(best[0] * 1000).toLocaleTimeString()}</b><i style="background:var(--core)"></i>Surface ${fmt(best[1])}`;
     tip.style.display = "block"; tip.style.left = (e.clientX + 16) + "px"; tip.style.top = (e.clientY + 16) + "px";
   });
   hit.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.style.display = "none"; });

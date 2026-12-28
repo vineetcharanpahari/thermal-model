@@ -1,7 +1,7 @@
 {
   "name": "Hypothermia Thermal Model",
   "short_name": "Thermal",
-  "description": "Live core temperature and alarm controls for the thermal model",
+  "description": "Live surface temperature and alarm controls for the thermal model",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
